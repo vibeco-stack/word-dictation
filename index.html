@@ -418,6 +418,77 @@ input[type="text"] { margin-bottom: 10px; }
     });
   }
 
+  // Cleans a photo for OCR: flattens paper tint, shadows and show-through text
+  // (divide by a coarse background estimate), then binarizes with Otsu's threshold.
+  function binarize(canvas) {
+    var w = canvas.width, h = canvas.height;
+    var ctx = canvas.getContext("2d");
+    var img = ctx.getImageData(0, 0, w, h);
+    var d = img.data, n = w * h, i, x, y;
+    var gray = new Float32Array(n);
+    for (i = 0; i < n; i++) gray[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+
+    // Background = block means, bilinearly interpolated (a cheap, portable blur).
+    var B = Math.max(16, Math.round(Math.max(w, h) / 48));
+    var bw = Math.ceil(w / B), bh = Math.ceil(h / B);
+    var sum = new Float64Array(bw * bh), cnt = new Uint32Array(bw * bh);
+    for (y = 0; y < h; y++) {
+      var row = ((y / B) | 0) * bw;
+      for (x = 0; x < w; x++) { var k = row + ((x / B) | 0); sum[k] += gray[y * w + x]; cnt[k]++; }
+    }
+    var mean = new Float32Array(bw * bh);
+    for (i = 0; i < mean.length; i++) mean[i] = cnt[i] ? sum[i] / cnt[i] : 255;
+
+    var norm = new Uint8ClampedArray(n);
+    var hist = new Uint32Array(256);
+    for (y = 0; y < h; y++) {
+      var fy = Math.min(Math.max(y / B - 0.5, 0), bh - 1);
+      var y0 = fy | 0, y1 = Math.min(y0 + 1, bh - 1), ty = fy - y0;
+      for (x = 0; x < w; x++) {
+        var fx = Math.min(Math.max(x / B - 0.5, 0), bw - 1);
+        var x0 = fx | 0, x1 = Math.min(x0 + 1, bw - 1), tx = fx - x0;
+        var top = mean[y0 * bw + x0] * (1 - tx) + mean[y0 * bw + x1] * tx;
+        var bot = mean[y1 * bw + x0] * (1 - tx) + mean[y1 * bw + x1] * tx;
+        var bg = top * (1 - ty) + bot * ty + 1;
+        var v = Math.min(255, (gray[y * w + x] / bg) * 255) | 0;
+        norm[y * w + x] = v;
+        hist[v]++;
+      }
+    }
+
+    // Otsu threshold.
+    var total = n, sumAll = 0, sumB = 0, wB = 0, best = 0, thr = 128, t;
+    for (t = 0; t < 256; t++) sumAll += t * hist[t];
+    for (t = 0; t < 256; t++) {
+      wB += hist[t];
+      if (!wB) continue;
+      var wF = total - wB;
+      if (!wF) break;
+      sumB += t * hist[t];
+      var diff = sumB / wB - (sumAll - sumB) / wF;
+      var between = wB * wF * diff * diff;
+      if (between > best) { best = between; thr = t; }
+    }
+
+    for (i = 0; i < n; i++) {
+      var o = norm[i] > thr ? 255 : 0;
+      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = o;
+      d[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    return canvas;
+  }
+
+  // Keeps only confidently recognized words; falls back to raw text if word data is missing.
+  var MIN_CONFIDENCE = 60;
+  function confidentText(data) {
+    if (data && Array.isArray(data.words) && data.words.length) {
+      return data.words.filter(function (w) { return w.confidence >= MIN_CONFIDENCE; })
+        .map(function (w) { return w.text; }).join("\n");
+    }
+    return (data && data.text) || "";
+  }
+
   function extractWords(text) {
     var seen = {}, out = [];
     var matches = text.match(/[A-Za-z]+(?:['’-][A-Za-z]+)*/g) || [];
@@ -445,14 +516,14 @@ input[type="text"] { margin-bottom: 10px; }
     var worker = null;
     try {
       var T = await loadTesseract();
-      var canvas = await imageToCanvas(file);
+      var canvas = binarize(await imageToCanvas(file));
       worker = await T.createWorker("eng", 1, {
         logger: function (m) {
           if (m.status === "recognizing text") setStatus("ocrStatus", t("ocrRunning", { p: Math.round(m.progress * 100) }));
         }
       });
       var res = await worker.recognize(canvas);
-      var found = extractWords(res.data.text || "");
+      var found = extractWords(confidentText(res.data));
       var existing = parseInput($("wordsInput").value);
       var have = {};
       existing.forEach(function (w) { have[w.toLowerCase()] = true; });
