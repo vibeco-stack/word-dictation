@@ -1,0 +1,997 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Word Dictation</title>
+<style>
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --text: #1c2430;
+  --muted: #6b7686;
+  --border: #e2e6ec;
+  --accent: #2f6fed;
+  --accent-soft: #e7efff;
+  --accent-text: #ffffff;
+  --good: #1f9d61;
+  --warn: #c77700;
+  --shadow: 0 1px 2px rgba(20, 30, 50, .06), 0 2px 8px rgba(20, 30, 50, .05);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12151a;
+    --surface: #1b2028;
+    --text: #e6eaf0;
+    --muted: #97a2b3;
+    --border: #2c333e;
+    --accent: #6b9bff;
+    --accent-soft: #233150;
+    --accent-text: #0d1320;
+    --good: #43c486;
+    --warn: #e0a040;
+    --shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+button, select, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+.wrap { max-width: 860px; margin: 0 auto; padding: 0 16px 48px; }
+
+header {
+  display: flex; align-items: center; gap: 8px;
+  padding: 14px 0 10px;
+}
+header h1 { font-size: 20px; margin: 0; flex: 1; }
+.pill {
+  border: 1px solid var(--border); background: var(--surface);
+  border-radius: 999px; padding: 4px 12px; font-size: 14px;
+}
+
+.tabs {
+  display: flex; gap: 4px; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; padding: 4px; position: sticky; top: 0; z-index: 5; margin-bottom: 16px;
+}
+.tabs button {
+  flex: 1; border: 0; background: transparent; padding: 8px 4px; border-radius: 8px; font-weight: 600; color: var(--muted);
+}
+.tabs button.active { background: var(--accent); color: var(--accent-text); }
+
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  padding: 16px; margin-bottom: 14px; box-shadow: var(--shadow);
+}
+.card h2 { font-size: 16px; margin: 0 0 10px; }
+.hint { color: var(--muted); font-size: 14px; margin: 0 0 10px; }
+
+.upload {
+  display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 4px;
+  border: 2px dashed var(--border); border-radius: 12px; padding: 22px 12px; text-align: center;
+  color: var(--muted); cursor: pointer;
+}
+.upload:hover { border-color: var(--accent); }
+.upload strong { color: var(--accent); font-size: 17px; }
+.upload input { display: none; }
+#preview { max-width: 100%; max-height: 260px; display: block; margin: 12px auto 0; border-radius: 8px; }
+
+input[type="text"], textarea, select {
+  width: 100%; border: 1px solid var(--border); background: var(--bg);
+  border-radius: 10px; padding: 10px 12px;
+}
+textarea { resize: vertical; min-height: 180px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 15px; }
+input[type="text"] { margin-bottom: 10px; }
+
+.btn {
+  border: 1px solid var(--border); background: var(--surface); border-radius: 10px;
+  padding: 8px 14px; font-weight: 600; white-space: nowrap;
+}
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.block { width: 100%; margin-top: 12px; padding: 12px; font-size: 17px; }
+.status { color: var(--muted); font-size: 14px; margin-top: 10px; min-height: 1.2em; }
+.status.err { color: var(--warn); }
+
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+.toolbar .grow { flex: 1; min-width: 0; }
+.toolbar h2 { margin: 0; font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toolbar select { width: auto; padding: 7px 10px; }
+.toolbar label { font-size: 14px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+
+.word-card { position: relative; }
+.word-head { display: flex; align-items: center; gap: 10px; padding-right: 28px; }
+.word-num { color: var(--muted); font-weight: 700; min-width: 1.6em; }
+.word-text { font-size: 24px; font-weight: 700; }
+.phonetic { color: var(--muted); font-size: 15px; }
+.speak {
+  border: 0; background: var(--accent-soft); color: var(--accent); width: 40px; height: 40px; flex: 0 0 40px;
+  border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+}
+.speak svg { width: 20px; height: 20px; }
+.speak.playing { background: var(--accent); color: var(--accent-text); }
+.del {
+  position: absolute; top: 10px; right: 10px; border: 0; background: transparent; color: var(--muted);
+  font-size: 20px; line-height: 1; padding: 4px 6px;
+}
+.cn { margin-top: 8px; font-size: 17px; }
+.defs { margin: 8px 0 0; padding: 0; list-style: none; }
+.defs li { margin: 2px 0; }
+.pos { color: var(--accent); font-style: italic; margin-right: 6px; }
+.example { margin-top: 8px; padding-left: 10px; border-left: 3px solid var(--border); color: var(--muted); font-style: italic; }
+.missing { color: var(--warn); font-size: 14px; margin-top: 6px; }
+
+.hide-en .en, .hide-cn .cn {
+  filter: blur(7px); user-select: none; cursor: pointer; transition: filter .15s;
+}
+.hide-en .en.peek, .hide-cn .cn.peek { filter: none; }
+
+.grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 12px; margin-bottom: 16px;
+}
+.num-btn {
+  aspect-ratio: 1; border: 2px solid var(--border); background: var(--surface); border-radius: 16px;
+  font-size: 28px; font-weight: 700; box-shadow: var(--shadow);
+}
+.num-btn.played { border-color: var(--good); color: var(--good); }
+.num-btn.playing { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+#answers { padding-left: 0; list-style: none; margin: 0; }
+#answers li { padding: 8px 0; border-bottom: 1px solid var(--border); display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+#answers li:last-child { border-bottom: 0; }
+#answers b { min-width: 1.8em; color: var(--muted); }
+#answers .a-word { font-weight: 700; font-size: 18px; }
+#answers .a-cn { color: var(--muted); }
+.empty { text-align: center; color: var(--muted); padding: 40px 0; }
+.empty .btn { margin-top: 12px; }
+.badge { font-size: 12px; background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 2px 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 data-i18n="appTitle">Word Dictation</h1>
+    <button class="pill" id="accentBtn" type="button">US</button>
+    <button class="pill" id="langBtn" type="button">中文</button>
+  </header>
+
+  <nav class="tabs">
+    <button type="button" data-view="create" data-i18n="tabCreate">Create</button>
+    <button type="button" data-view="study" data-i18n="tabStudy">Study</button>
+    <button type="button" data-view="dictation" data-i18n="tabDictation">Dictation</button>
+  </nav>
+
+  <main>
+    <section id="view-create">
+      <div class="card">
+        <h2 data-i18n="step1">1. Take or upload a photo of the word list</h2>
+        <label class="upload">
+          <input type="file" id="fileInput" accept="image/*">
+          <strong data-i18n="uploadBtn">Take photo / Choose image</strong>
+          <span data-i18n="uploadHint">Printed text works best. Recognition runs on your device.</span>
+        </label>
+        <img id="preview" alt="" hidden>
+        <div class="status" id="ocrStatus"></div>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="step2">2. Check the words</h2>
+        <p class="hint" data-i18n="editHint">One word or phrase per line. Fix recognition mistakes or type words directly.</p>
+        <input type="text" id="titleInput" data-i18n-ph="titlePh" placeholder="List name (optional)">
+        <textarea id="wordsInput" spellcheck="false" autocapitalize="off" autocomplete="off" data-i18n-ph="wordsPh" placeholder="apple&#10;banana&#10;look after"></textarea>
+        <button type="button" class="btn primary block" id="generateBtn" data-i18n="generate">Generate word page</button>
+        <div class="status" id="genStatus"></div>
+      </div>
+    </section>
+
+    <section id="view-study" hidden>
+      <div class="toolbar">
+        <div class="grow"><h2 id="listTitle"></h2></div>
+        <span class="badge" id="countBadge"></span>
+      </div>
+      <div class="toolbar">
+        <button type="button" class="btn" id="hideEnBtn" data-i18n="hideEn">Hide English</button>
+        <button type="button" class="btn" id="hideCnBtn" data-i18n="hideCn">Hide Chinese</button>
+        <div class="grow"></div>
+        <button type="button" class="btn" id="shareBtn" data-i18n="share">Share link</button>
+      </div>
+      <div id="shareBox" hidden>
+        <p class="hint" id="shareMsg"></p>
+        <input type="text" id="shareOut" readonly>
+      </div>
+      <p class="hint" id="peekHint" data-i18n="peekHint" hidden>Tap a blurred item to peek.</p>
+      <div id="cards"></div>
+    </section>
+
+    <section id="view-dictation" hidden>
+      <div class="card">
+        <div class="toolbar">
+          <button type="button" class="btn" id="shuffleBtn" data-i18n="shuffle">Shuffle</button>
+          <label><span data-i18n="repeat">Repeat</span>
+            <select id="repeatSel"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option></select>
+          </label>
+          <label><span data-i18n="gap">Gap</span>
+            <select id="gapSel"><option value="3">3s</option><option value="5" selected>5s</option><option value="8">8s</option><option value="12">12s</option><option value="20">20s</option></select>
+          </label>
+        </div>
+        <div class="toolbar" style="margin-bottom:0">
+          <button type="button" class="btn primary" id="playAllBtn" data-i18n="playAll">Play all</button>
+          <button type="button" class="btn" id="resetBtn" data-i18n="reset">Reset</button>
+          <div class="grow"></div>
+          <button type="button" class="btn" id="answersBtn" data-i18n="showAnswers">Show answers</button>
+        </div>
+      </div>
+      <p class="hint" data-i18n="dictHint">Tap a number to hear the word, then write it down.</p>
+      <div class="grid" id="numGrid"></div>
+      <div class="card" id="answersCard" hidden><ol id="answers"></ol></div>
+    </section>
+
+    <div class="empty" id="emptyState" hidden>
+      <div data-i18n="empty">No words yet.</div>
+      <button type="button" class="btn primary" id="goCreateBtn" data-i18n="goCreate">Create a list</button>
+    </div>
+  </main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var TESSERACT_SRC = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+  var DICT_API = "https://api.dictionaryapi.dev/api/v2/entries/en/";
+  var YOUDAO_SUGGEST = "https://dict.youdao.com/suggest?num=1&ver=3.0&doctype=json&cache=false&le=en&q=";
+  var MYMEMORY = "https://api.mymemory.translated.net/get?langpair=en%7Czh-CN&q=";
+  var YOUDAO_VOICE = "https://dict.youdao.com/dictvoice?type=";
+
+  // ---------- i18n ----------
+  var I18N = {
+    en: {
+      appTitle: "Word Dictation",
+      tabCreate: "Create", tabStudy: "Study", tabDictation: "Dictation",
+      step1: "1. Take or upload a photo of the word list",
+      uploadBtn: "Take photo / Choose image",
+      uploadHint: "Printed text works best. Recognition runs on your device.",
+      step2: "2. Check the words",
+      editHint: "One word or phrase per line. Fix recognition mistakes or type words directly.",
+      titlePh: "List name (optional)",
+      wordsPh: "apple\nbanana\nlook after",
+      generate: "Generate word page",
+      ocrLoading: "Loading recognition engine (first time ~10 MB)...",
+      ocrRunning: "Recognizing... {p}%",
+      ocrDone: "Found {n} new word(s). Please check the list below.",
+      ocrNone: "No English words found. Try a clearer photo or type the words.",
+      ocrFail: "Recognition failed (network or image problem). You can type the words instead.",
+      noWords: "Please enter at least one word.",
+      genProgress: "Looking up {i} / {n}...",
+      genDone: "Done.",
+      hideEn: "Hide English", hideCn: "Hide Chinese",
+      share: "Share link",
+      shareCopied: "Link copied. Paste it to share this list.",
+      shareManual: "Copy this link to share this list:",
+      shareBad: "This share link is broken or not supported by this browser.",
+      peekHint: "Tap a blurred item to peek.",
+      notFound: "Dictionary entry not found (audio still works).",
+      cnMissing: "(no Chinese meaning found)",
+      shuffle: "Shuffle", repeat: "Repeat", gap: "Gap",
+      playAll: "Play all", stop: "Stop", reset: "Reset",
+      showAnswers: "Show answers", hideAnswers: "Hide answers",
+      dictHint: "Tap a number to hear the word, then write it down.",
+      empty: "No words yet.", goCreate: "Create a list",
+      words: "{n} words",
+      untitled: "My words",
+      play: "Play", remove: "Remove"
+    },
+    zh: {
+      appTitle: "单词听写",
+      tabCreate: "制作", tabStudy: "学习", tabDictation: "听写",
+      step1: "1. 拍照或上传单词表图片",
+      uploadBtn: "拍照 / 选择图片",
+      uploadHint: "印刷体效果最好，识别在本机完成。",
+      step2: "2. 核对单词",
+      editHint: "每行一个单词或词组，可修改识别错误，也可直接输入。",
+      titlePh: "单词表名称（可选）",
+      wordsPh: "apple\nbanana\nlook after",
+      generate: "生成单词页",
+      ocrLoading: "正在加载识别引擎（首次约 10MB）...",
+      ocrRunning: "识别中... {p}%",
+      ocrDone: "识别到 {n} 个新单词，请在下方核对。",
+      ocrNone: "没有识别到英文单词，请换一张清晰的照片或手动输入。",
+      ocrFail: "识别失败（网络或图片问题），可以手动输入单词。",
+      noWords: "请至少输入一个单词。",
+      genProgress: "正在查询 {i} / {n}...",
+      genDone: "完成。",
+      hideEn: "隐藏英文", hideCn: "隐藏中文",
+      share: "分享链接",
+      shareCopied: "链接已复制，粘贴发送给别人即可。",
+      shareManual: "复制下面的链接发给别人：",
+      shareBad: "分享链接已损坏，或当前浏览器不支持。",
+      peekHint: "点击模糊的内容可以临时查看。",
+      notFound: "词典未收录该词（发音仍可用）。",
+      cnMissing: "（未查到中文释义）",
+      shuffle: "打乱顺序", repeat: "重复", gap: "间隔",
+      playAll: "连续播放", stop: "停止", reset: "重置",
+      showAnswers: "显示答案", hideAnswers: "隐藏答案",
+      dictHint: "点击数字听发音，然后写下单词。",
+      empty: "还没有单词。", goCreate: "去制作单词表",
+      words: "{n} 个单词",
+      untitled: "我的单词",
+      play: "播放", remove: "删除"
+    }
+  };
+
+  // ---------- storage helpers ----------
+  function load(key, fallback) {
+    try { var v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch (e) { return fallback; }
+  }
+  function save(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* ignore */ }
+  }
+
+  // ---------- state ----------
+  var defaultLang = (navigator.language || "").toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
+  var state = {
+    lang: load("wd.lang", defaultLang) === "zh" ? "zh" : "en",
+    accent: load("wd.accent", "us") === "uk" ? "uk" : "us",
+    list: load("wd.list", { title: "", words: [] }),
+    hideEn: false,
+    hideCn: false,
+    order: [],
+    played: {},
+    showAnswers: false,
+    view: "create"
+  };
+  if (!state.list || !Array.isArray(state.list.words)) state.list = { title: "", words: [] };
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  function t(key, params) {
+    var s = (I18N[state.lang] && I18N[state.lang][key]) || I18N.en[key] || key;
+    if (params) Object.keys(params).forEach(function (k) { s = s.split("{" + k + "}").join(params[k]); });
+    return s;
+  }
+
+  function applyI18n() {
+    document.documentElement.lang = state.lang === "zh" ? "zh-CN" : "en";
+    document.title = t("appTitle");
+    document.querySelectorAll("[data-i18n]").forEach(function (el) { el.textContent = t(el.getAttribute("data-i18n")); });
+    document.querySelectorAll("[data-i18n-ph]").forEach(function (el) { el.placeholder = t(el.getAttribute("data-i18n-ph")); });
+    $("langBtn").textContent = state.lang === "zh" ? "EN" : "中文";
+    $("accentBtn").textContent = state.accent === "uk" ? "UK" : "US";
+    $("playAllBtn").textContent = playback.running ? t("stop") : t("playAll");
+    $("answersBtn").textContent = state.showAnswers ? t("hideAnswers") : t("showAnswers");
+    renderStudy();
+    renderDictation();
+  }
+
+  // ---------- views ----------
+  function setView(view) {
+    state.view = view;
+    stopAll();
+    var hasWords = state.list.words.length > 0;
+    document.querySelectorAll(".tabs button").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-view") === view);
+    });
+    $("view-create").hidden = view !== "create";
+    $("view-study").hidden = view !== "study" || !hasWords;
+    $("view-dictation").hidden = view !== "dictation" || !hasWords;
+    $("emptyState").hidden = view === "create" || hasWords;
+    window.scrollTo(0, 0);
+  }
+
+  // ---------- OCR ----------
+  var tesseractPromise = null;
+  function loadTesseract() {
+    if (window.Tesseract) return Promise.resolve(window.Tesseract);
+    if (!tesseractPromise) {
+      tesseractPromise = new Promise(function (resolve, reject) {
+        var s = document.createElement("script");
+        s.src = TESSERACT_SRC;
+        s.onload = function () { resolve(window.Tesseract); };
+        s.onerror = function () { tesseractPromise = null; reject(new Error("load failed")); };
+        document.head.appendChild(s);
+      });
+    }
+    return tesseractPromise;
+  }
+
+  function imageToCanvas(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var max = 2000;
+        var scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        var c = document.createElement("canvas");
+        c.width = Math.round(img.naturalWidth * scale);
+        c.height = Math.round(img.naturalHeight * scale);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        resolve(c);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("bad image")); };
+      img.src = url;
+    });
+  }
+
+  function extractWords(text) {
+    var seen = {}, out = [];
+    var matches = text.match(/[A-Za-z]+(?:['’-][A-Za-z]+)*/g) || [];
+    matches.forEach(function (m) {
+      var w = m.replace(/’/g, "'").toLowerCase();
+      if (w.length < 2 || seen[w]) return;
+      seen[w] = true;
+      out.push(w);
+    });
+    return out;
+  }
+
+  function setStatus(id, msg, isErr) {
+    var el = $(id);
+    el.textContent = msg || "";
+    el.classList.toggle("err", !!isErr);
+  }
+
+  async function handleImage(file) {
+    if (!file) return;
+    var preview = $("preview");
+    preview.src = URL.createObjectURL(file);
+    preview.hidden = false;
+    setStatus("ocrStatus", t("ocrLoading"));
+    var worker = null;
+    try {
+      var T = await loadTesseract();
+      var canvas = await imageToCanvas(file);
+      worker = await T.createWorker("eng", 1, {
+        logger: function (m) {
+          if (m.status === "recognizing text") setStatus("ocrStatus", t("ocrRunning", { p: Math.round(m.progress * 100) }));
+        }
+      });
+      var res = await worker.recognize(canvas);
+      var found = extractWords(res.data.text || "");
+      var existing = parseInput($("wordsInput").value);
+      var have = {};
+      existing.forEach(function (w) { have[w.toLowerCase()] = true; });
+      var added = found.filter(function (w) { return !have[w]; });
+      if (!found.length) {
+        setStatus("ocrStatus", t("ocrNone"), true);
+      } else {
+        $("wordsInput").value = existing.concat(added).join("\n");
+        setStatus("ocrStatus", t("ocrDone", { n: added.length }));
+      }
+    } catch (e) {
+      setStatus("ocrStatus", t("ocrFail"), true);
+    } finally {
+      if (worker) { try { await worker.terminate(); } catch (e) { /* ignore */ } }
+    }
+  }
+
+  // ---------- dictionary lookup ----------
+  async function fetchJSON(url, ms) {
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, ms || 10000);
+    try {
+      var r = await fetch(url, { signal: ctrl.signal });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return await r.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function lookupEnglish(word) {
+    try {
+      var data = await fetchJSON(DICT_API + encodeURIComponent(word));
+      if (!Array.isArray(data)) return null;
+      var out = { phonetic: "", audio: "", defs: [], example: "" };
+      data.forEach(function (entry) {
+        if (!out.phonetic) {
+          var p = entry.phonetic || ((entry.phonetics || []).filter(function (x) { return x.text; })[0] || {}).text;
+          if (p) out.phonetic = p;
+        }
+        (entry.phonetics || []).forEach(function (ph) {
+          if (!out.audio && ph.audio && /^https:\/\//.test(ph.audio)) out.audio = ph.audio;
+        });
+        (entry.meanings || []).forEach(function (m) {
+          (m.definitions || []).forEach(function (d) {
+            var hasPos = out.defs.some(function (x) { return x.pos === m.partOfSpeech; });
+            if (out.defs.length < 3 && !hasPos && d.definition) out.defs.push({ pos: m.partOfSpeech || "", text: d.definition });
+            if (!out.example && d.example) out.example = d.example;
+          });
+        });
+      });
+      return out;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function lookupChinese(word) {
+    var q = encodeURIComponent(word);
+    try {
+      var d = await fetchJSON(YOUDAO_SUGGEST + q, 8000);
+      var e = d && d.data && d.data.entries && d.data.entries[0];
+      if (e && e.explain && String(e.entry || "").toLowerCase() === word.toLowerCase()) return e.explain;
+    } catch (err) { /* try next source */ }
+    try {
+      var m = await fetchJSON(MYMEMORY + q, 8000);
+      var txt = m && m.responseData && m.responseData.translatedText;
+      if (txt && txt.toLowerCase() !== word.toLowerCase() && !/MYMEMORY WARNING/i.test(txt)) return txt;
+    } catch (err) { /* give up */ }
+    return "";
+  }
+
+  async function lookupWord(word) {
+    var results = await Promise.all([lookupEnglish(word), lookupChinese(word)]);
+    var en = results[0] || {};
+    return {
+      word: word,
+      phonetic: en.phonetic || "",
+      audio: en.audio || "",
+      defs: en.defs || [],
+      example: en.example || "",
+      cn: results[1] || "",
+      found: !!results[0]
+    };
+  }
+
+  function parseInput(text) {
+    var seen = {}, out = [];
+    text.split(/[\n,;，；]+/).forEach(function (line) {
+      var w = line.replace(/\s+/g, " ").trim();
+      if (!w || seen[w.toLowerCase()]) return;
+      seen[w.toLowerCase()] = true;
+      out.push(w);
+    });
+    return out;
+  }
+
+  async function generate() {
+    var words = parseInput($("wordsInput").value);
+    if (!words.length) { setStatus("genStatus", t("noWords"), true); return; }
+    var btn = $("generateBtn");
+    btn.disabled = true;
+    var results = new Array(words.length);
+    var done = 0, next = 0;
+    setStatus("genStatus", t("genProgress", { i: 0, n: words.length }));
+    async function runner() {
+      while (next < words.length) {
+        var idx = next++;
+        results[idx] = await lookupWord(words[idx]);
+        done++;
+        setStatus("genStatus", t("genProgress", { i: done, n: words.length }));
+      }
+    }
+    var runners = [];
+    for (var k = 0; k < Math.min(4, words.length); k++) runners.push(runner());
+    await Promise.all(runners);
+    state.list = { title: $("titleInput").value.trim(), words: results };
+    save("wd.list", state.list);
+    // A freshly generated list replaces any shared list from the URL.
+    if (location.hash) { try { history.replaceState(null, "", baseUrl()); } catch (e) { /* ignore */ } }
+    refreshShareUrl();
+    resetDictation();
+    btn.disabled = false;
+    setStatus("genStatus", t("genDone"));
+    renderStudy();
+    renderDictation();
+    setView("study");
+  }
+
+  // ---------- audio ----------
+  var player = new Audio();
+  player.preload = "auto";
+  var playToken = 0;
+
+  function stopAudio() {
+    playToken++;
+    try { player.pause(); } catch (e) { /* ignore */ }
+    if (window.speechSynthesis) { try { speechSynthesis.cancel(); } catch (e) { /* ignore */ } }
+  }
+
+  function speakTTS(text, token) {
+    return new Promise(function (resolve) {
+      if (!window.speechSynthesis || token !== playToken) { resolve(); return; }
+      var u = new SpeechSynthesisUtterance(text);
+      u.lang = state.accent === "uk" ? "en-GB" : "en-US";
+      u.rate = 0.85;
+      var finished = false;
+      var finish = function () { if (!finished) { finished = true; resolve(); } };
+      u.onend = finish;
+      u.onerror = finish;
+      setTimeout(finish, 6000);
+      speechSynthesis.speak(u);
+    });
+  }
+
+  // Plays one word: human recording sources first, browser TTS as last resort.
+  function playWord(item) {
+    var token = ++playToken;
+    var urls = [YOUDAO_VOICE + (state.accent === "uk" ? 1 : 2) + "&audio=" + encodeURIComponent(item.word)];
+    if (item.audio) urls.push(item.audio);
+    return new Promise(function (resolve) {
+      var i = 0;
+      function attempt() {
+        if (token !== playToken) { resolve(); return; }
+        if (i >= urls.length) { speakTTS(item.word, token).then(resolve); return; }
+        var settled = false;
+        var started = false;
+        var fail = function () {
+          if (settled) return;
+          settled = true; clearTimeout(guard); i++; attempt();
+        };
+        var ok = function () {
+          if (settled) return;
+          settled = true; clearTimeout(guard); resolve();
+        };
+        var guard = setTimeout(function () { if (!started) fail(); else ok(); }, 8000);
+        player.onplaying = function () { started = true; };
+        player.onended = ok;
+        player.onerror = fail;
+        player.src = urls[i];
+        var p = player.play();
+        if (p && p.catch) p.catch(fail);
+      }
+      attempt();
+    });
+  }
+
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  // ---------- study view ----------
+  var SPEAKER_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>';
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function renderStudy() {
+    var list = state.list;
+    $("listTitle").textContent = list.title || t("untitled");
+    $("countBadge").textContent = t("words", { n: list.words.length });
+    var root = $("cards");
+    root.textContent = "";
+    root.classList.toggle("hide-en", state.hideEn);
+    root.classList.toggle("hide-cn", state.hideCn);
+    $("hideEnBtn").classList.toggle("on", state.hideEn);
+    $("hideCnBtn").classList.toggle("on", state.hideCn);
+    $("peekHint").hidden = !(state.hideEn || state.hideCn);
+
+    list.words.forEach(function (item, idx) {
+      var card = el("div", "card word-card");
+      var head = el("div", "word-head");
+      head.appendChild(el("span", "word-num", String(idx + 1)));
+      var speak = el("button", "speak");
+      speak.type = "button";
+      speak.innerHTML = SPEAKER_SVG;
+      speak.setAttribute("aria-label", t("play"));
+      speak.addEventListener("click", function () {
+        stopAll();
+        speak.classList.add("playing");
+        playWord(item).then(function () { speak.classList.remove("playing"); });
+      });
+      head.appendChild(speak);
+      var wbox = el("div", "en");
+      wbox.appendChild(el("span", "word-text", item.word));
+      if (item.phonetic) {
+        wbox.appendChild(document.createTextNode(" "));
+        wbox.appendChild(el("span", "phonetic", item.phonetic));
+      }
+      head.appendChild(wbox);
+      card.appendChild(head);
+
+      var del = el("button", "del", "×");
+      del.type = "button";
+      del.setAttribute("aria-label", t("remove"));
+      del.addEventListener("click", function () {
+        state.list.words.splice(idx, 1);
+        save("wd.list", state.list);
+        refreshShareUrl();
+        resetDictation();
+        renderStudy();
+        renderDictation();
+        if (!state.list.words.length) setView("study");
+      });
+      card.appendChild(del);
+
+      card.appendChild(el("div", "cn", item.cn || t("cnMissing")));
+
+      if (item.defs && item.defs.length) {
+        var ul = el("ul", "defs en");
+        item.defs.forEach(function (d) {
+          var li = el("li");
+          if (d.pos) li.appendChild(el("span", "pos", d.pos));
+          li.appendChild(document.createTextNode(d.text));
+          ul.appendChild(li);
+        });
+        card.appendChild(ul);
+      }
+      if (item.example) card.appendChild(el("div", "example en", item.example));
+      if (!item.found && !(item.defs && item.defs.length)) card.appendChild(el("div", "missing", t("notFound")));
+      root.appendChild(card);
+    });
+  }
+
+  $("cards").addEventListener("click", function (e) {
+    var target = e.target.closest(".en, .cn");
+    if (!target) return;
+    var hidden = (state.hideEn && target.classList.contains("en")) || (state.hideCn && target.classList.contains("cn"));
+    if (hidden) target.classList.toggle("peek");
+  });
+
+  // ---------- dictation view ----------
+  var playback = { running: false };
+
+  function resetDictation() {
+    state.order = state.list.words.map(function (_, i) { return i; });
+    state.played = {};
+    state.showAnswers = false;
+  }
+
+  function renderDictation() {
+    if (state.order.length !== state.list.words.length) resetDictation();
+    var grid = $("numGrid");
+    grid.textContent = "";
+    state.order.forEach(function (wordIdx, pos) {
+      var b = el("button", "num-btn", String(pos + 1));
+      b.type = "button";
+      b.setAttribute("data-pos", String(pos));
+      if (state.played[pos]) b.classList.add("played");
+      b.addEventListener("click", function () {
+        stopAll();
+        playPosition(pos);
+      });
+      grid.appendChild(b);
+    });
+    var ol = $("answers");
+    ol.textContent = "";
+    state.order.forEach(function (wordIdx, pos) {
+      var item = state.list.words[wordIdx];
+      var li = el("li");
+      li.appendChild(el("b", "", String(pos + 1) + "."));
+      li.appendChild(el("span", "a-word", item.word));
+      if (item.cn) li.appendChild(el("span", "a-cn", item.cn));
+      ol.appendChild(li);
+    });
+    $("answersCard").hidden = !state.showAnswers;
+    $("answersBtn").textContent = state.showAnswers ? t("hideAnswers") : t("showAnswers");
+    $("answersBtn").classList.toggle("on", state.showAnswers);
+  }
+
+  function markButton(pos, cls, on) {
+    var b = document.querySelector('.num-btn[data-pos="' + pos + '"]');
+    if (b) b.classList.toggle(cls, on);
+  }
+
+  async function playPosition(pos) {
+    var item = state.list.words[state.order[pos]];
+    if (!item) return;
+    var repeat = parseInt($("repeatSel").value, 10) || 1;
+    var token;
+    markButton(pos, "playing", true);
+    for (var r = 0; r < repeat; r++) {
+      if (r > 0) {
+        token = playToken;
+        await sleep(1200);
+        if (token !== playToken) break;
+      }
+      await playWord(item);
+      token = playToken;
+    }
+    markButton(pos, "playing", false);
+    state.played[pos] = true;
+    markButton(pos, "played", true);
+  }
+
+  async function playAll() {
+    if (playback.running) { stopAll(); return; }
+    playback.running = true;
+    $("playAllBtn").textContent = t("stop");
+    var runId = playback.id = (playback.id || 0) + 1;
+    var gap = (parseInt($("gapSel").value, 10) || 5) * 1000;
+    for (var pos = 0; pos < state.order.length; pos++) {
+      if (!playback.running || playback.id !== runId) break;
+      await playPosition(pos);
+      if (!playback.running || playback.id !== runId) break;
+      if (pos < state.order.length - 1) await sleep(gap);
+    }
+    if (playback.id === runId) {
+      playback.running = false;
+      $("playAllBtn").textContent = t("playAll");
+    }
+  }
+
+  function stopAll() {
+    playback.running = false;
+    playback.id = (playback.id || 0) + 1;
+    $("playAllBtn").textContent = t("playAll");
+    stopAudio();
+    document.querySelectorAll(".num-btn.playing, .speak.playing").forEach(function (b) { b.classList.remove("playing"); });
+  }
+
+  function shuffle() {
+    stopAll();
+    var a = state.order.slice();
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var tmp = a[i]; a[i] = a[j]; a[j] = tmp;
+    }
+    state.order = a;
+    state.played = {};
+    state.showAnswers = false;
+    renderDictation();
+  }
+
+  // ---------- share link ----------
+  // The whole list is packed into the URL hash (#d=...), so no server is needed.
+  // Prefix "z" = deflate-raw compressed, "j" = plain JSON (fallback).
+  function b64urlEncode(bytes) {
+    var s = "";
+    for (var i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function b64urlDecode(str) {
+    str = str.replace(/-/g, "+").replace(/_/g, "/");
+    while (str.length % 4) str += "=";
+    var bin = atob(str);
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  async function pipeBytes(bytes, stream) {
+    var buf = await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer();
+    return new Uint8Array(buf);
+  }
+  function toWire(list) {
+    return {
+      v: 1,
+      t: list.title || "",
+      w: list.words.map(function (x) {
+        return [x.word, x.phonetic || "", x.cn || "", x.example || "", x.audio || "",
+          (x.defs || []).map(function (d) { return [d.pos || "", d.text || ""]; })];
+      })
+    };
+  }
+  function fromWire(o) {
+    var s = function (v) { return typeof v === "string" ? v : ""; };
+    if (!o || !Array.isArray(o.w)) throw new Error("bad data");
+    return {
+      title: s(o.t),
+      words: o.w.filter(function (r) { return Array.isArray(r) && s(r[0]); }).map(function (r) {
+        var defs = Array.isArray(r[5]) ? r[5].filter(Array.isArray).map(function (d) { return { pos: s(d[0]), text: s(d[1]) }; }) : [];
+        var audio = s(r[4]);
+        return {
+          word: s(r[0]), phonetic: s(r[1]), cn: s(r[2]), example: s(r[3]),
+          audio: /^https:\/\//.test(audio) ? audio : "",
+          defs: defs, found: defs.length > 0
+        };
+      })
+    };
+  }
+  async function encodeList(list) {
+    var bytes = new TextEncoder().encode(JSON.stringify(toWire(list)));
+    if (window.CompressionStream) {
+      try { return "z" + b64urlEncode(await pipeBytes(bytes, new CompressionStream("deflate-raw"))); } catch (e) { /* fall back */ }
+    }
+    return "j" + b64urlEncode(bytes);
+  }
+  async function decodeList(code) {
+    var bytes = b64urlDecode(code.slice(1));
+    if (code.charAt(0) === "z") bytes = await pipeBytes(bytes, new DecompressionStream("deflate-raw"));
+    return fromWire(JSON.parse(new TextDecoder().decode(bytes)));
+  }
+
+  function baseUrl() { return location.href.split("#")[0]; }
+
+  // Precomputed so the share click can call navigator.share synchronously (iOS needs a direct user gesture).
+  var shareUrl = "";
+  var shareVer = 0;
+  function refreshShareUrl() {
+    var ver = ++shareVer;
+    shareUrl = "";
+    $("shareBox").hidden = true;
+    if (!state.list.words.length) return;
+    encodeList(state.list).then(function (code) {
+      if (ver === shareVer) shareUrl = baseUrl() + "#d=" + code;
+    });
+  }
+
+  function showShareBox(msgKey) {
+    $("shareMsg").textContent = t(msgKey);
+    $("shareOut").value = shareUrl;
+    $("shareBox").hidden = false;
+    if (msgKey === "shareManual") { $("shareOut").focus(); $("shareOut").select(); }
+  }
+
+  function copyLink() {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(shareUrl).then(
+        function () { showShareBox("shareCopied"); },
+        function () { showShareBox("shareManual"); }
+      );
+    } else {
+      showShareBox("shareManual");
+    }
+  }
+
+  function shareList() {
+    if (!shareUrl) return;
+    if (navigator.share) {
+      navigator.share({ title: state.list.title || t("appTitle"), url: shareUrl }).catch(function (e) {
+        if (!e || e.name !== "AbortError") copyLink();
+      });
+    } else {
+      copyLink();
+    }
+  }
+
+  // ---------- wiring ----------
+  document.querySelectorAll(".tabs button").forEach(function (b) {
+    b.addEventListener("click", function () { setView(b.getAttribute("data-view")); });
+  });
+  $("langBtn").addEventListener("click", function () {
+    state.lang = state.lang === "zh" ? "en" : "zh";
+    save("wd.lang", state.lang);
+    applyI18n();
+  });
+  $("accentBtn").addEventListener("click", function () {
+    state.accent = state.accent === "uk" ? "us" : "uk";
+    save("wd.accent", state.accent);
+    applyI18n();
+  });
+  $("fileInput").addEventListener("change", function (e) {
+    handleImage(e.target.files && e.target.files[0]);
+    e.target.value = "";
+  });
+  $("generateBtn").addEventListener("click", generate);
+  $("hideEnBtn").addEventListener("click", function () { state.hideEn = !state.hideEn; renderStudy(); });
+  $("hideCnBtn").addEventListener("click", function () { state.hideCn = !state.hideCn; renderStudy(); });
+  $("shareBtn").addEventListener("click", shareList);
+  window.addEventListener("hashchange", function () {
+    if (/^#d=/.test(location.hash)) location.reload();
+  });
+  $("shuffleBtn").addEventListener("click", shuffle);
+  $("resetBtn").addEventListener("click", function () { stopAll(); resetDictation(); renderDictation(); });
+  $("playAllBtn").addEventListener("click", playAll);
+  $("answersBtn").addEventListener("click", function () { state.showAnswers = !state.showAnswers; renderDictation(); });
+  $("goCreateBtn").addEventListener("click", function () { setView("create"); });
+
+  // ---------- init ----------
+  if (state.list.words.length) {
+    $("wordsInput").value = state.list.words.map(function (w) { return w.word; }).join("\n");
+    $("titleInput").value = state.list.title || "";
+  }
+  resetDictation();
+  applyI18n();
+  setView(state.list.words.length ? "study" : "create");
+  refreshShareUrl();
+
+  // Opened from a share link: show the shared list instead of the local one.
+  var hashMatch = location.hash.match(/^#d=([zj][A-Za-z0-9_-]+)$/);
+  if (hashMatch) {
+    decodeList(hashMatch[1]).then(function (shared) {
+      if (!shared.words.length) throw new Error("empty");
+      state.list = shared;
+      $("wordsInput").value = shared.words.map(function (w) { return w.word; }).join("\n");
+      $("titleInput").value = shared.title || "";
+      resetDictation();
+      renderStudy();
+      renderDictation();
+      setView("study");
+      refreshShareUrl();
+    }).catch(function () {
+      setView("create");
+      setStatus("genStatus", t("shareBad"), true);
+    });
+  }
+})();
+</script>
+</body>
+</html>
