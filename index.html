@@ -149,6 +149,13 @@ input[type="text"] { margin-bottom: 10px; }
 #answers .a-cn { color: var(--muted); }
 .empty { text-align: center; color: var(--muted); padding: 40px 0; }
 .empty .btn { margin-top: 12px; }
+.hist-card { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.hist-card.current { border-color: var(--accent); }
+.hist-info { flex: 1; min-width: 0; }
+.hist-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-meta { color: var(--muted); font-size: 14px; }
+.hist-actions { display: flex; gap: 6px; }
+.hist-actions .btn { padding: 6px 10px; font-size: 14px; }
 .badge { font-size: 12px; background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 2px 10px; }
 </style>
 </head>
@@ -164,6 +171,7 @@ input[type="text"] { margin-bottom: 10px; }
     <button type="button" data-view="create" data-i18n="tabCreate">Create</button>
     <button type="button" data-view="study" data-i18n="tabStudy">Study</button>
     <button type="button" data-view="dictation" data-i18n="tabDictation">Dictation</button>
+    <button type="button" data-view="history" data-i18n="tabHistory">Review</button>
   </nav>
 
   <main>
@@ -231,6 +239,12 @@ input[type="text"] { margin-bottom: 10px; }
       <div class="card" id="answersCard" hidden><ol id="answers"></ol></div>
     </section>
 
+    <section id="view-history" hidden>
+      <p class="hint" data-i18n="historyHint">Every list you generate is kept here on this device.</p>
+      <div id="historyList"></div>
+      <p class="empty" id="historyEmpty" data-i18n="historyEmpty" hidden>No saved lists yet.</p>
+    </section>
+
     <div class="empty" id="emptyState" hidden>
       <div data-i18n="empty">No words yet.</div>
       <button type="button" class="btn primary" id="goCreateBtn" data-i18n="goCreate">Create a list</button>
@@ -284,7 +298,12 @@ input[type="text"] { margin-bottom: 10px; }
       empty: "No words yet.", goCreate: "Create a list",
       words: "{n} words",
       untitled: "My words",
-      play: "Play", remove: "Remove"
+      play: "Play", remove: "Remove",
+      tabHistory: "Review",
+      historyHint: "Every list you generate is kept here on this device.",
+      historyEmpty: "No saved lists yet.",
+      current: "Current", del: "Delete",
+      confirmDelete: "Delete this list?"
     },
     zh: {
       appTitle: "单词听写",
@@ -320,7 +339,12 @@ input[type="text"] { margin-bottom: 10px; }
       empty: "还没有单词。", goCreate: "去制作单词表",
       words: "{n} 个单词",
       untitled: "我的单词",
-      play: "播放", remove: "删除"
+      play: "播放", remove: "删除",
+      tabHistory: "复习",
+      historyHint: "生成过的单词表都保存在这里（仅限本设备）。",
+      historyEmpty: "还没有保存的单词表。",
+      current: "当前", del: "删除",
+      confirmDelete: "确定删除这个单词表？"
     }
   };
 
@@ -337,7 +361,8 @@ input[type="text"] { margin-bottom: 10px; }
   var state = {
     lang: load("wd.lang", defaultLang) === "zh" ? "zh" : "en",
     accent: load("wd.accent", "us") === "uk" ? "uk" : "us",
-    list: load("wd.list", { title: "", words: [] }),
+    lists: [],
+    list: null,
     hideEn: false,
     hideCn: false,
     order: [],
@@ -345,7 +370,50 @@ input[type="text"] { margin-bottom: 10px; }
     showAnswers: false,
     view: "create"
   };
-  if (!state.list || !Array.isArray(state.list.words)) state.list = { title: "", words: [] };
+
+  // ---------- saved lists ----------
+  function emptyList() { return { id: "", title: "", created: 0, words: [] }; }
+  function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+  (function initLists() {
+    var lists = load("wd.lists", null);
+    var current = load("wd.current", "");
+    if (!Array.isArray(lists)) {
+      lists = [];
+      var old = load("wd.list", null);  // data from the single-list version
+      if (old && Array.isArray(old.words) && old.words.length) {
+        lists.push({ id: newId(), title: old.title || "", created: Date.now(), words: old.words });
+        current = lists[0].id;
+      }
+      save("wd.lists", lists);
+      save("wd.current", current);
+      try { localStorage.removeItem("wd.list"); } catch (e) { /* ignore */ }
+    }
+    state.lists = lists.filter(function (l) { return l && l.id && Array.isArray(l.words); });
+    state.list = state.lists.filter(function (l) { return l.id === current; })[0] || state.lists[0] || emptyList();
+  })();
+
+  function persistLists() {
+    save("wd.lists", state.lists);
+    save("wd.current", state.list.id || "");
+  }
+
+  function signature(list) {
+    return (list.title || "") + "|" + list.words.map(function (w) { return String(w.word).toLowerCase(); }).join(",");
+  }
+
+  // Stores a list (or refreshes an identical one) and returns the stored entry.
+  function addList(list) {
+    var sig = signature(list);
+    var entry = state.lists.filter(function (l) { return signature(l) === sig; })[0];
+    if (entry) {
+      entry.words = list.words;
+      return entry;
+    }
+    entry = { id: newId(), title: list.title || "", created: Date.now(), words: list.words };
+    state.lists.unshift(entry);
+    return entry;
+  }
 
   var $ = function (id) { return document.getElementById(id); };
 
@@ -366,6 +434,7 @@ input[type="text"] { margin-bottom: 10px; }
     $("answersBtn").textContent = state.showAnswers ? t("hideAnswers") : t("showAnswers");
     renderStudy();
     renderDictation();
+    renderHistory();
   }
 
   // ---------- views ----------
@@ -379,7 +448,9 @@ input[type="text"] { margin-bottom: 10px; }
     $("view-create").hidden = view !== "create";
     $("view-study").hidden = view !== "study" || !hasWords;
     $("view-dictation").hidden = view !== "dictation" || !hasWords;
-    $("emptyState").hidden = view === "create" || hasWords;
+    $("view-history").hidden = view !== "history";
+    $("emptyState").hidden = view === "create" || view === "history" || hasWords;
+    if (view === "history") renderHistory();
     window.scrollTo(0, 0);
   }
 
@@ -419,8 +490,9 @@ input[type="text"] { margin-bottom: 10px; }
   }
 
   // Cleans a photo for OCR: flattens paper tint, shadows and show-through text
-  // (divide by a coarse background estimate), then binarizes with Otsu's threshold.
-  function binarize(canvas) {
+  // by dividing each pixel by a coarse background estimate. Grayscale is kept
+  // (no hard threshold) because anti-aliased edges help recognition.
+  function normalizeBackground(canvas) {
     var w = canvas.width, h = canvas.height;
     var ctx = canvas.getContext("2d");
     var img = ctx.getImageData(0, 0, w, h);
@@ -429,7 +501,7 @@ input[type="text"] { margin-bottom: 10px; }
     for (i = 0; i < n; i++) gray[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
 
     // Background = block means, bilinearly interpolated (a cheap, portable blur).
-    var B = Math.max(16, Math.round(Math.max(w, h) / 48));
+    var B = Math.max(16, Math.round(Math.max(w, h) / 24));
     var bw = Math.ceil(w / B), bh = Math.ceil(h / B);
     var sum = new Float64Array(bw * bh), cnt = new Uint32Array(bw * bh);
     for (y = 0; y < h; y++) {
@@ -439,8 +511,6 @@ input[type="text"] { margin-bottom: 10px; }
     var mean = new Float32Array(bw * bh);
     for (i = 0; i < mean.length; i++) mean[i] = cnt[i] ? sum[i] / cnt[i] : 255;
 
-    var norm = new Uint8ClampedArray(n);
-    var hist = new Uint32Array(256);
     for (y = 0; y < h; y++) {
       var fy = Math.min(Math.max(y / B - 0.5, 0), bh - 1);
       var y0 = fy | 0, y1 = Math.min(y0 + 1, bh - 1), ty = fy - y0;
@@ -451,52 +521,45 @@ input[type="text"] { margin-bottom: 10px; }
         var bot = mean[y1 * bw + x0] * (1 - tx) + mean[y1 * bw + x1] * tx;
         var bg = top * (1 - ty) + bot * ty + 1;
         var v = Math.min(255, (gray[y * w + x] / bg) * 255) | 0;
-        norm[y * w + x] = v;
-        hist[v]++;
+        var o = (y * w + x) * 4;
+        d[o] = d[o + 1] = d[o + 2] = v;
+        d[o + 3] = 255;
       }
-    }
-
-    // Otsu threshold.
-    var total = n, sumAll = 0, sumB = 0, wB = 0, best = 0, thr = 128, t;
-    for (t = 0; t < 256; t++) sumAll += t * hist[t];
-    for (t = 0; t < 256; t++) {
-      wB += hist[t];
-      if (!wB) continue;
-      var wF = total - wB;
-      if (!wF) break;
-      sumB += t * hist[t];
-      var diff = sumB / wB - (sumAll - sumB) / wF;
-      var between = wB * wF * diff * diff;
-      if (between > best) { best = between; thr = t; }
-    }
-
-    for (i = 0; i < n; i++) {
-      var o = norm[i] > thr ? 255 : 0;
-      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = o;
-      d[i * 4 + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
     return canvas;
   }
 
-  // Keeps only confidently recognized words; falls back to raw text if word data is missing.
-  var MIN_CONFIDENCE = 60;
-  function confidentText(data) {
-    if (data && Array.isArray(data.words) && data.words.length) {
-      return data.words.filter(function (w) { return w.confidence >= MIN_CONFIDENCE; })
-        .map(function (w) { return w.text; }).join("\n");
+  // Turns OCR output into one entry per printed line, so phrases such as
+  // "go on a trip" stay together. Low-confidence words, numbering ("19 A"),
+  // punctuation and non-English text are dropped.
+  var MIN_CONFIDENCE = 50;
+  // Real 1-2 letter words; other short fragments at the start or end of a line
+  // are usually misread numbering or misread Chinese characters.
+  var SHORT_WORDS = " am an as at be by do go he hi if in is it me my no of oh ok on or so to up us we ";
+  function isFragment(tk) { return tk.length <= 2 && SHORT_WORDS.indexOf(" " + tk.toLowerCase() + " ") < 0; }
+  function extractPhrases(data) {
+    var lines;
+    if (data && Array.isArray(data.lines) && data.lines.length) {
+      lines = data.lines.map(function (l) {
+        return (l.words || []).filter(function (w) { return w.confidence >= MIN_CONFIDENCE; })
+          .map(function (w) { return w.text; });
+      });
+    } else {
+      lines = String((data && data.text) || "").split("\n").map(function (l) { return l.split(/\s+/); });
     }
-    return (data && data.text) || "";
-  }
-
-  function extractWords(text) {
     var seen = {}, out = [];
-    var matches = text.match(/[A-Za-z]+(?:['’-][A-Za-z]+)*/g) || [];
-    matches.forEach(function (m) {
-      var w = m.replace(/’/g, "'").toLowerCase();
-      if (w.length < 2 || seen[w]) return;
-      seen[w] = true;
-      out.push(w);
+    lines.forEach(function (tokens) {
+      var words = tokens.map(function (tk) {
+        return String(tk).replace(/\u2019/g, "'").replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, "");
+      }).filter(function (tk) { return /^[A-Za-z]+(?:['-][A-Za-z]+)*$/.test(tk); });
+      while (words.length && isFragment(words[0])) words.shift();
+      while (words.length && isFragment(words[words.length - 1])) words.pop();
+      if (!words.length) return;
+      var phrase = words.join(" ").toLowerCase();
+      if (seen[phrase]) return;
+      seen[phrase] = true;
+      out.push(phrase);
     });
     return out;
   }
@@ -516,14 +579,14 @@ input[type="text"] { margin-bottom: 10px; }
     var worker = null;
     try {
       var T = await loadTesseract();
-      var canvas = binarize(await imageToCanvas(file));
+      var canvas = normalizeBackground(await imageToCanvas(file));
       worker = await T.createWorker("eng", 1, {
         logger: function (m) {
           if (m.status === "recognizing text") setStatus("ocrStatus", t("ocrRunning", { p: Math.round(m.progress * 100) }));
         }
       });
       var res = await worker.recognize(canvas);
-      var found = extractWords(confidentText(res.data));
+      var found = extractPhrases(res.data);
       var existing = parseInput($("wordsInput").value);
       var have = {};
       existing.forEach(function (w) { have[w.toLowerCase()] = true; });
@@ -640,16 +703,17 @@ input[type="text"] { margin-bottom: 10px; }
     var runners = [];
     for (var k = 0; k < Math.min(4, words.length); k++) runners.push(runner());
     await Promise.all(runners);
-    state.list = { title: $("titleInput").value.trim(), words: results };
-    save("wd.list", state.list);
+    selectList(addList({ title: $("titleInput").value.trim(), words: results }));
     // A freshly generated list replaces any shared list from the URL.
     if (location.hash) { try { history.replaceState(null, "", baseUrl()); } catch (e) { /* ignore */ } }
-    refreshShareUrl();
-    resetDictation();
+    // Start the next list from a clean form; this one now lives in Review.
+    $("wordsInput").value = "";
+    $("titleInput").value = "";
+    $("preview").hidden = true;
+    $("preview").removeAttribute("src");
+    setStatus("ocrStatus", "");
     btn.disabled = false;
-    setStatus("genStatus", t("genDone"));
-    renderStudy();
-    renderDictation();
+    setStatus("genStatus", "");
     setView("study");
   }
 
@@ -725,7 +789,7 @@ input[type="text"] { margin-bottom: 10px; }
 
   function renderStudy() {
     var list = state.list;
-    $("listTitle").textContent = list.title || t("untitled");
+    $("listTitle").textContent = listName(list);
     $("countBadge").textContent = t("words", { n: list.words.length });
     var root = $("cards");
     root.textContent = "";
@@ -763,7 +827,7 @@ input[type="text"] { margin-bottom: 10px; }
       del.setAttribute("aria-label", t("remove"));
       del.addEventListener("click", function () {
         state.list.words.splice(idx, 1);
-        save("wd.list", state.list);
+        persistLists();
         refreshShareUrl();
         resetDictation();
         renderStudy();
@@ -1034,29 +1098,78 @@ input[type="text"] { margin-bottom: 10px; }
   $("answersBtn").addEventListener("click", function () { state.showAnswers = !state.showAnswers; renderDictation(); });
   $("goCreateBtn").addEventListener("click", function () { setView("create"); });
 
-  // ---------- init ----------
-  if (state.list.words.length) {
-    $("wordsInput").value = state.list.words.map(function (w) { return w.word; }).join("\n");
-    $("titleInput").value = state.list.title || "";
+  // ---------- review (saved lists) ----------
+  function formatDate(ts, withYear) {
+    var opts = { month: "short", day: "numeric" };
+    if (withYear) opts.year = "numeric";
+    try { return new Date(ts).toLocaleDateString(state.lang === "zh" ? "zh-CN" : "en-US", opts); } catch (e) { return ""; }
   }
+  function listName(list) {
+    if (list.title) return list.title;
+    return list.created ? formatDate(list.created, false) : t("untitled");
+  }
+
+  function selectList(entry) {
+    stopAll();
+    state.list = entry;
+    persistLists();
+    resetDictation();
+    refreshShareUrl();
+    renderStudy();
+    renderDictation();
+    renderHistory();
+  }
+
+  function deleteList(id) {
+    if (!window.confirm(t("confirmDelete"))) return;
+    state.lists = state.lists.filter(function (l) { return l.id !== id; });
+    selectList(state.list.id === id ? (state.lists[0] || emptyList()) : state.list);
+  }
+
+  function renderHistory() {
+    var root = $("historyList");
+    root.textContent = "";
+    $("historyEmpty").hidden = state.lists.length > 0;
+    state.lists.forEach(function (entry) {
+      var card = el("div", "card hist-card" + (entry.id === state.list.id ? " current" : ""));
+      var info = el("div", "hist-info");
+      info.appendChild(el("div", "hist-name", listName(entry)));
+      var meta = el("div", "hist-meta", formatDate(entry.created, true) + " \u00b7 " + t("words", { n: entry.words.length }));
+      if (entry.id === state.list.id) {
+        meta.appendChild(document.createTextNode(" "));
+        meta.appendChild(el("span", "badge", t("current")));
+      }
+      info.appendChild(meta);
+      card.appendChild(info);
+      var actions = el("div", "hist-actions");
+      [["tabStudy", "study"], ["tabDictation", "dictation"]].forEach(function (a) {
+        var b = el("button", "btn", t(a[0]));
+        b.type = "button";
+        b.addEventListener("click", function () { selectList(entry); setView(a[1]); });
+        actions.appendChild(b);
+      });
+      var del = el("button", "btn", t("del"));
+      del.type = "button";
+      del.addEventListener("click", function () { deleteList(entry.id); });
+      actions.appendChild(del);
+      card.appendChild(actions);
+      root.appendChild(card);
+    });
+  }
+
+  // ---------- init ----------
   resetDictation();
   applyI18n();
   setView(state.list.words.length ? "study" : "create");
   refreshShareUrl();
 
-  // Opened from a share link: show the shared list instead of the local one.
+  // Opened from a share link: save the shared list to Review and show it.
   var hashMatch = location.hash.match(/^#d=([zj][A-Za-z0-9_-]+)$/);
   if (hashMatch) {
     decodeList(hashMatch[1]).then(function (shared) {
       if (!shared.words.length) throw new Error("empty");
-      state.list = shared;
-      $("wordsInput").value = shared.words.map(function (w) { return w.word; }).join("\n");
-      $("titleInput").value = shared.title || "";
-      resetDictation();
-      renderStudy();
-      renderDictation();
+      selectList(addList(shared));
       setView("study");
-      refreshShareUrl();
     }).catch(function () {
       setView("create");
       setStatus("genStatus", t("shareBad"), true);
